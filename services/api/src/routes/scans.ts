@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
+import { uuidParam } from '../lib/http.js';
 
 const PROBE_CLASSES = ['xss', 'sqli', 'path_traversal', 'open_redirect'] as const;
 
@@ -28,17 +29,20 @@ const createScan = z.object({
  */
 export default async function scanRoutes(app: FastifyInstance): Promise<void> {
   app.get('/', { preHandler: [app.requirePerms('scan:read')], schema: { tags: ['scans'] } },
-    async (req) => {
-      const limit = Math.min(Number((req.query as any)?.limit ?? 50), 200);
+    async (req, reply) => {
+      const q = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }).safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ error: 'bad_request' });
       const { rows } = await pool.query(
         `SELECT id, target, scan_type, status, progress, started_at, finished_at, created_at
-           FROM aegis.scans ORDER BY created_at DESC LIMIT $1`, [limit]);
+           FROM aegis.scans ORDER BY created_at DESC LIMIT $1`, [q.data.limit]);
       return { data: rows };
     });
 
   app.get('/:id', { preHandler: [app.requirePerms('scan:read')], schema: { tags: ['scans'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params);
+      if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rows } = await pool.query(
         `SELECT id, target, scan_type, status, progress, started_at, finished_at, created_at
            FROM aegis.scans WHERE id = $1`, [id]);

@@ -45,9 +45,17 @@ const schema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   ALERTS_ENABLED: z.coerce.boolean().default(true),
 })
-  // Hard-fail on repo-published placeholder secrets in production. These pass
-  // shape validation (min length) but are publicly known signing/admin keys.
   .superRefine((val, ctx) => {
+    if (val.JWT_ACCESS_SECRET === val.JWT_REFRESH_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET',
+      });
+    }
+
+    // Hard-fail on repo-published placeholder secrets in production. These pass
+    // shape validation (min length) but are publicly known signing/admin keys.
     if (val.NODE_ENV !== 'production') return;
     for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'SEED_ADMIN_PASSWORD'] as const) {
       if (PLACEHOLDER_SECRET.test(val[key])) {

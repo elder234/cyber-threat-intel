@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
+import { uuidParam } from '../lib/http.js';
 
 /**
  * Module 11 — alert rule management. Rules bind an event type + conditions to a
@@ -64,7 +65,8 @@ export default async function alertRuleRoutes(app: FastifyInstance): Promise<voi
   /** PATCH /api/alert-rules/:id — update */
   app.patch('/:id', { preHandler: [app.requirePerms('alert:manage')], schema: { tags: ['alerts'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const parsed = updateBody.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'bad_request', details: parsed.error.flatten() });
       const b = parsed.data;
@@ -74,8 +76,8 @@ export default async function alertRuleRoutes(app: FastifyInstance): Promise<voi
       }
 
       const sets: string[] = [];
-      const params: unknown[] = [];
-      const set = (col: string, val: unknown) => { params.push(val); sets.push(`${col} = $${params.length}`); };
+      const sqlParams: unknown[] = [];
+      const set = (col: string, val: unknown) => { sqlParams.push(val); sets.push(`${col} = $${sqlParams.length}`); };
       if (b.name !== undefined) set('name', b.name);
       if (b.description !== undefined) set('description', b.description);
       if (b.enabled !== undefined) set('enabled', b.enabled);
@@ -86,9 +88,9 @@ export default async function alertRuleRoutes(app: FastifyInstance): Promise<voi
       if (b.throttle_secs !== undefined) set('throttle_secs', b.throttle_secs);
       if (!sets.length) return reply.code(400).send({ error: 'no_fields' });
 
-      params.push(id);
+      sqlParams.push(id);
       const { rows } = await pool.query(
-        `UPDATE aegis.alert_rules SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
+        `UPDATE aegis.alert_rules SET ${sets.join(', ')} WHERE id = $${sqlParams.length} RETURNING *`, sqlParams);
       if (!rows.length) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'alert_rule.update', resource: 'alert_rule', resourceId: id });
       return rows[0];
@@ -97,7 +99,8 @@ export default async function alertRuleRoutes(app: FastifyInstance): Promise<voi
   /** DELETE /api/alert-rules/:id */
   app.delete('/:id', { preHandler: [app.requirePerms('alert:manage')], schema: { tags: ['alerts'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const { rowCount } = await pool.query('DELETE FROM aegis.alert_rules WHERE id = $1', [id]);
       if (!rowCount) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'alert_rule.delete', resource: 'alert_rule', resourceId: id });

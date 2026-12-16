@@ -1,7 +1,6 @@
 import {
   createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode,
 } from 'react';
-import { getRefreshToken } from './api';
 import type { LiveEvent } from './types';
 
 // ⚠️ RUNTIME VERIFICATION REQUIRED — depends on the /ws hub + Redis fan-out.
@@ -25,16 +24,10 @@ const MAX_BUFFER = 100;
 const MAX_BACKOFF = 15_000;
 
 // The socket authenticates with the *access* token. We don't have direct access
-// to it here (kept in the API module's closure), so the hub is handed a getter
-// that returns the freshest token. Simplest reliable approach: read it from a
-// small accessor the API module exposes via a global the client sets.
+// to it here (kept in the API module's closure), so we read the mirrored copy
+// the API client stashes on window.
 function currentToken(): string | null {
-  // The API client stashes the live access token on window for the WS layer,
-  // which cannot import it without a cycle. Falls back to refresh token so a
-  // brand-new tab still attempts a connection (the hub will 401 and we retry
-  // after the API's resume populates the access token).
-  return (window as unknown as { __aegisAccessToken?: string }).__aegisAccessToken
-    ?? getRefreshToken();
+  return (window as unknown as { __aegisAccessToken?: string | null }).__aegisAccessToken ?? null;
 }
 
 export function LiveProvider({ children }: { children: ReactNode }): JSX.Element {

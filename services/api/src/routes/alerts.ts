@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
+import { uuidParam } from '../lib/http.js';
 
 const listQuery = z.object({
   status: z.enum(['open','acknowledged','resolved','suppressed']).optional(),
@@ -32,7 +33,7 @@ export default async function alertRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/:id/ack', { preHandler: [app.requirePerms('alert:manage')], schema: { tags: ['alerts'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' }); const { id } = params.data;
       const { rowCount } = await pool.query(
         `UPDATE aegis.alerts SET status='acknowledged', acknowledged_by=$2, acknowledged_at=now()
           WHERE id=$1 AND status='open'`, [id, req.user.sub]);
@@ -43,7 +44,7 @@ export default async function alertRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/:id/resolve', { preHandler: [app.requirePerms('alert:manage')], schema: { tags: ['alerts'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' }); const { id } = params.data;
       const { rowCount } = await pool.query(
         `UPDATE aegis.alerts SET status='resolved', resolved_at=now() WHERE id=$1`, [id]);
       if (!rowCount) return reply.code(404).send({ error: 'not_found' });

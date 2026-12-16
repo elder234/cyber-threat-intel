@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
 import { validateRule } from '../lib/ruleValidate.js';
+import { uuidParam } from '../lib/http.js';
 
 /**
  * Module 2 — YARA / Sigma detection-rule management.
@@ -86,7 +87,8 @@ export default async function ruleRoutes(app: FastifyInstance): Promise<void> {
   /** GET /api/rules/:id — full rule including raw content */
   app.get('/:id', { preHandler: [app.requirePerms('rule:read')], schema: { tags: ['rules'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const { rows } = await pool.query(
         `SELECT id, format, name, rule_id_ext, content, description, author, severity, status,
                 tags, technique_ids, is_enabled, is_valid, validation_error, created_at, updated_at
@@ -139,7 +141,8 @@ export default async function ruleRoutes(app: FastifyInstance): Promise<void> {
   /** PATCH /api/rules/:id — update; re-validates when content/format changes */
   app.patch('/:id', { preHandler: [app.requirePerms('rule:write')], schema: { tags: ['rules'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const parsed = updateBody.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'bad_request', details: parsed.error.flatten() });
       const b = parsed.data;
@@ -154,8 +157,8 @@ export default async function ruleRoutes(app: FastifyInstance): Promise<void> {
       const v = validateRule(format, content);
 
       const sets: string[] = [];
-      const params: unknown[] = [];
-      const set = (col: string, val: unknown) => { params.push(val); sets.push(`${col} = $${params.length}`); };
+      const sqlParams: unknown[] = [];
+      const set = (col: string, val: unknown) => { sqlParams.push(val); sets.push(`${col} = $${sqlParams.length}`); };
       if (b.name !== undefined) set('name', b.name);
       if (b.content !== undefined) set('content', b.content);
       if (b.description !== undefined) set('description', b.description);
@@ -170,10 +173,10 @@ export default async function ruleRoutes(app: FastifyInstance): Promise<void> {
       set('validation_error', v.error ?? null);
       if (v.ruleIdExt) set('rule_id_ext', v.ruleIdExt);
 
-      params.push(id);
+      sqlParams.push(id);
       const { rows } = await pool.query(
-        `UPDATE aegis.detection_rules SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`,
-        params,
+        `UPDATE aegis.detection_rules SET ${sets.join(', ')} WHERE id = $${sqlParams.length} RETURNING *`,
+        sqlParams,
       );
       await audit(req, { action: 'rule.update', resource: 'rule', resourceId: id, metadata: { valid: v.valid } });
       return rows[0];
@@ -182,7 +185,8 @@ export default async function ruleRoutes(app: FastifyInstance): Promise<void> {
   /** DELETE /api/rules/:id */
   app.delete('/:id', { preHandler: [app.requirePerms('rule:write')], schema: { tags: ['rules'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const { rowCount } = await pool.query('DELETE FROM aegis.detection_rules WHERE id = $1', [id]);
       if (!rowCount) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'rule.delete', resource: 'rule', resourceId: id });

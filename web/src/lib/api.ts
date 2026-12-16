@@ -79,23 +79,38 @@ function buildUrl(path: string, query?: RequestOpts['query']): string {
   return qs ? `${url}?${qs}` : url;
 }
 
+let refreshPromise: Promise<boolean> | null = null;
+
 async function refreshSession(): Promise<boolean> {
-  const rt = getRefreshToken();
-  if (!rt) return false;
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    const rt = getRefreshToken();
+    if (!rt) return false;
+    try {
+      const res = await fetch(`${BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: rt }),
+      });
+      if (!res.ok) {
+        setRefreshToken(null);
+        accessToken = null;
+        mirrorToken(null);
+        return false;
+      }
+      const data = (await res.json()) as LoginResponse;
+      accessToken = data.accessToken;
+      mirrorToken(accessToken);
+      setRefreshToken(data.refreshToken);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
   try {
-    const res = await fetch(`${BASE}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ refreshToken: rt }),
-    });
-    if (!res.ok) return false;
-    const data = (await res.json()) as LoginResponse;
-    accessToken = data.accessToken;
-    mirrorToken(accessToken);
-    setRefreshToken(data.refreshToken);
-    return true;
-  } catch {
-    return false;
+    return await refreshPromise;
+  } finally {
+    refreshPromise = null;
   }
 }
 

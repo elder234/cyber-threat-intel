@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
 import { publish } from '../lib/redis.js';
+import { uuidParam } from '../lib/http.js';
 
 const IOC_TYPES = [
   'ipv4','ipv6','domain','url','md5','sha1','sha256','sha512',
@@ -68,7 +69,8 @@ export default async function iocRoutes(app: FastifyInstance): Promise<void> {
   /** GET /api/iocs/:id — single IOC with sightings */
   app.get('/:id', { preHandler: [app.requirePerms('ioc:read')], schema: { tags: ['iocs'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rows } = await pool.query(
         `SELECT id, type, value, severity, confidence, tlp, score, is_active, tags, source,
                 first_seen, last_seen, expires_at
@@ -108,7 +110,8 @@ export default async function iocRoutes(app: FastifyInstance): Promise<void> {
   /** POST /api/iocs/:id/enrich — enqueue an OSINT reputation lookup (Module 3) */
   app.post('/:id/enrich', { preHandler: [app.requirePerms('ioc:write')], schema: { tags: ['iocs'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rows } = await pool.query('SELECT id FROM aegis.iocs WHERE id = $1', [id]);
       if (!rows.length) return reply.code(404).send({ error: 'not_found' });
       const { rows: job } = await pool.query(
@@ -121,7 +124,8 @@ export default async function iocRoutes(app: FastifyInstance): Promise<void> {
   /** DELETE /api/iocs/:id — soft delete (deactivate) */
   app.delete('/:id', { preHandler: [app.requirePerms('ioc:delete')], schema: { tags: ['iocs'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rowCount } = await pool.query('UPDATE aegis.iocs SET is_active = false WHERE id = $1', [id]);
       if (!rowCount) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'ioc.delete', resource: 'ioc', resourceId: id });

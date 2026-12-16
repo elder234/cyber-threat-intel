@@ -20,6 +20,7 @@ const refreshBody = z.object({ refreshToken: z.string().min(1) });
 export default async function authRoutes(app: FastifyInstance): Promise<void> {
   /** POST /api/auth/login — password → access + refresh tokens */
   app.post('/login', {
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: {
       tags: ['auth'],
       summary: 'Authenticate with email + password',
@@ -67,6 +68,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
 
   /** POST /api/auth/refresh — rotate refresh token; detect reuse */
   app.post('/refresh', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
     schema: { tags: ['auth'], summary: 'Rotate refresh token' },
   }, async (req, reply) => {
     const parsed = refreshBody.safeParse(req.body);

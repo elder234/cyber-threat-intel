@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
+import { uuidParam } from '../lib/http.js';
 
 /** Module 10 — feed management + manual trigger (enqueues a Rust collector job). */
 export default async function feedRoutes(app: FastifyInstance): Promise<void> {
@@ -13,8 +14,9 @@ export default async function feedRoutes(app: FastifyInstance): Promise<void> {
     });
 
   app.get('/:id/runs', { preHandler: [app.requirePerms('feed:read')], schema: { tags: ['feeds'] } },
-    async (req) => {
-      const { id } = req.params as { id: string };
+    async (req, reply) => {
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rows } = await pool.query(
         `SELECT status, items_new, items_updated, error, started_at, finished_at
            FROM aegis.feed_runs WHERE feed_id = $1 ORDER BY started_at DESC LIMIT 50`, [id]);
@@ -24,7 +26,8 @@ export default async function feedRoutes(app: FastifyInstance): Promise<void> {
   /** POST /api/feeds/:id/sync — enqueue an immediate pull for a Rust collector */
   app.post('/:id/sync', { preHandler: [app.requirePerms('feed:manage')], schema: { tags: ['feeds'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rows } = await pool.query('SELECT provider FROM aegis.feeds WHERE id = $1', [id]);
       if (!rows.length) return reply.code(404).send({ error: 'not_found' });
       const { rows: job } = await pool.query(

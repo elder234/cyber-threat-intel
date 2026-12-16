@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
 import type { AlertMessage } from '../lib/notify/format.js';
+import { uuidParam } from '../lib/http.js';
 import { dispatchToChannels } from '../lib/notify/dispatch.js';
 
 /**
@@ -67,23 +68,24 @@ export default async function channelRoutes(app: FastifyInstance): Promise<void>
   /** PATCH /api/channels/:id — update */
   app.patch('/:id', { preHandler: [app.requirePerms('alert:manage')], schema: { tags: ['alerts'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const parsed = updateBody.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'bad_request', details: parsed.error.flatten() });
       const b = parsed.data;
 
       const sets: string[] = [];
-      const params: unknown[] = [];
-      const set = (col: string, val: unknown) => { params.push(val); sets.push(`${col} = $${params.length}`); };
+      const sqlParams: unknown[] = [];
+      const set = (col: string, val: unknown) => { sqlParams.push(val); sets.push(`${col} = $${sqlParams.length}`); };
       if (b.name !== undefined) set('name', b.name);
       if (b.enabled !== undefined) set('enabled', b.enabled);
       if (b.config !== undefined) set('config', JSON.stringify(b.config));
       if (b.min_severity !== undefined) set('min_severity', b.min_severity);
       if (!sets.length) return reply.code(400).send({ error: 'no_fields' });
 
-      params.push(id);
+      sqlParams.push(id);
       const { rows } = await pool.query(
-        `UPDATE aegis.notification_channels SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING ${PUBLIC_COLS}`, params);
+        `UPDATE aegis.notification_channels SET ${sets.join(', ')} WHERE id = $${sqlParams.length} RETURNING ${PUBLIC_COLS}`, sqlParams);
       if (!rows.length) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'channel.update', resource: 'channel', resourceId: id });
       return rows[0];
@@ -92,7 +94,8 @@ export default async function channelRoutes(app: FastifyInstance): Promise<void>
   /** DELETE /api/channels/:id */
   app.delete('/:id', { preHandler: [app.requirePerms('alert:manage')], schema: { tags: ['alerts'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const { rowCount } = await pool.query('DELETE FROM aegis.notification_channels WHERE id = $1', [id]);
       if (!rowCount) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'channel.delete', resource: 'channel', resourceId: id });
@@ -102,7 +105,8 @@ export default async function channelRoutes(app: FastifyInstance): Promise<void>
   /** POST /api/channels/:id/test — send a synthetic alert through this channel */
   app.post('/:id/test', { preHandler: [app.requirePerms('alert:manage')], schema: { tags: ['alerts'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const { rows } = await pool.query('SELECT name FROM aegis.notification_channels WHERE id = $1', [id]);
       if (!rows.length) return reply.code(404).send({ error: 'not_found' });
 

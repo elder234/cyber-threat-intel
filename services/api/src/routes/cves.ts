@@ -50,7 +50,9 @@ export default async function cveRoutes(app: FastifyInstance): Promise<void> {
   /** GET /api/cves/:id */
   app.get('/:id', { preHandler: [app.requirePerms('cve:read')], schema: { tags: ['cves'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = z.object({ id: z.string().min(1).max(64).regex(/^[A-Za-z0-9._:-]+$/) }).safeParse(req.params);
+      if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const { rows } = await pool.query(
         `SELECT cve_id, description, cvss_v31_score, cvss_v31_severity, epss_score,
                 epss_percentile, kev, kev_ransomware, published_at

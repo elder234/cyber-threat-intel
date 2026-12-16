@@ -19,10 +19,16 @@ const EVENT_PERM: Record<string, string> = {
 };
 
 const AUTH_TIMEOUT_MS = 10_000;
+const MAX_AUTH_MESSAGE_BYTES = 8 * 1024;
 
 interface Client {
   ws: WebSocket;
   perms: Set<string>;
+}
+
+function originAllowed(origin: string | undefined, allowed: string[]): boolean {
+  if (!origin) return true; // non-browser / same-origin clients may omit Origin
+  return allowed.includes(origin);
 }
 
 export default async function registerWs(app: FastifyInstance): Promise<void> {
@@ -33,6 +39,7 @@ export default async function registerWs(app: FastifyInstance): Promise<void> {
   // Subscribe once to the Redis events channel and broadcast to all clients.
   await redisSub.connect().catch(() => undefined);
   await redisSub.subscribe('events');
+  redisSub.on('error', (err) => app.log.error({ err }, 'redis ws subscriber error'));
   redisSub.on('message', (_channel, message) => {
     let required: string | undefined;
     try {
@@ -48,13 +55,20 @@ export default async function registerWs(app: FastifyInstance): Promise<void> {
     }
   });
 
-  app.get('/ws', { websocket: true }, (socket) => {
+  app.get('/ws', { websocket: true }, (socket, req) => {
+    if (!originAllowed(req.headers.origin, app.config.corsOrigins)) {
+      socket.close();
+      return;
+    }
+
     let authed = false;
     let perms = new Set<string>();
     let client: Client | undefined;
 
     const rejectAndClose = (message: string): void => {
-      socket.send(JSON.stringify({ type: 'error', message }));
+      if (socket.readyState === socket.OPEN) {
+        socket.send(JSON.stringify({ type: 'error', message }));
+      }
       socket.close();
     };
 
@@ -64,10 +78,15 @@ export default async function registerWs(app: FastifyInstance): Promise<void> {
 
     socket.on('message', (data) => {
       if (authed) return;
+      const raw = typeof data === 'string' ? Buffer.from(data) : Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
+      if (raw.byteLength > MAX_AUTH_MESSAGE_BYTES) {
+        rejectAndClose('auth message too large');
+        return;
+      }
 
       let msg: { type?: string; token?: unknown };
       try {
-        msg = JSON.parse(data.toString()) as { type?: string; token?: unknown };
+        msg = JSON.parse(raw.toString()) as { type?: string; token?: unknown };
       } catch {
         rejectAndClose('malformed auth');
         return;
@@ -90,7 +109,7 @@ export default async function registerWs(app: FastifyInstance): Promise<void> {
       }
     });
 
-    socket.on('close', () => { if (client) clients.delete(client); });
-    socket.on('error', () => { if (client) clients.delete(client); });
+    socket.on('close', () => { clearTimeout(authTimer); if (client) clients.delete(client); });
+    socket.on('error', () => { clearTimeout(authTimer); if (client) clients.delete(client); });
   });
 }

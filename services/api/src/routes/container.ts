@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
+import { uuidParam } from '../lib/http.js';
 
 /**
  * Module 6 (API side) — container security audits.
@@ -25,8 +26,10 @@ const createAudit = z.object({
 
 export default async function containerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/audits', { preHandler: [app.requirePerms('container:read')], schema: { tags: ['container'] } },
-    async (req) => {
-      const limit = Math.min(Number((req.query as any)?.limit ?? 50), 200);
+    async (req, reply) => {
+      const q = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }).safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ error: 'bad_request' });
+      const limit = q.data.limit;
       const { rows } = await pool.query(
         `SELECT id, name, kind, status, score, summary, error,
                 created_at, updated_at, finished_at
@@ -37,7 +40,8 @@ export default async function containerRoutes(app: FastifyInstance): Promise<voi
 
   app.get('/audits/:id', { preHandler: [app.requirePerms('container:read')], schema: { tags: ['container'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rows } = await pool.query(
         `SELECT id, name, kind, input, status, score, summary, error,
                 created_at, updated_at, finished_at
@@ -76,7 +80,8 @@ export default async function containerRoutes(app: FastifyInstance): Promise<voi
   /** DELETE /api/container/audits/:id — remove an audit (cascades findings) */
   app.delete('/audits/:id', { preHandler: [app.requirePerms('container:run')], schema: { tags: ['container'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const params = uuidParam.safeParse(req.params); if (!params.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = params.data;
       const { rowCount } = await pool.query('DELETE FROM aegis.container_audits WHERE id = $1', [id]);
       if (!rowCount) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'container.audit.delete', resource: 'container_audit', resourceId: id });

@@ -53,7 +53,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   // ── Security & platform plugins ────────────────────────────────────────────
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, { origin: config.corsOrigins, credentials: true });
-  await app.register(multipart, { limits: { fileSize: 32 * 1024 * 1024 } });
+  // Global ceiling covers the largest supported route (pcap 256 MiB). Each
+  // upload route still enforces its own stricter cap and 413 handling.
+  await app.register(multipart, { limits: { fileSize: 256 * 1024 * 1024 } });
   await app.register(rateLimit, {
     max: config.RATE_LIMIT_MAX,
     timeWindow: config.RATE_LIMIT_WINDOW * 1000,

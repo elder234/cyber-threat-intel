@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { audit } from '../lib/audit.js';
+import { uuidParam } from '../lib/http.js';
 
 /**
  * Feature F-DARKWEB — dark-web monitor API.
@@ -62,22 +63,23 @@ export default async function darkwebRoutes(app: FastifyInstance): Promise<void>
 
   app.patch('/watchlist/:id', { preHandler: [app.requirePerms('watchlist:write')], schema: { tags: ['darkweb'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const parsed = updateWatch.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'bad_request', details: parsed.error.flatten() });
       const b = parsed.data;
       const sets: string[] = [];
-      const params: unknown[] = [];
-      const set = (col: string, val: unknown) => { params.push(val); sets.push(`${col} = $${params.length}`); };
+      const sqlParams: unknown[] = [];
+      const set = (col: string, val: unknown) => { sqlParams.push(val); sets.push(`${col} = $${sqlParams.length}`); };
       if (b.kind !== undefined) set('kind', b.kind);
       if (b.value !== undefined) set('value', b.value);
       if (b.label !== undefined) set('label', b.label);
       if (b.severity !== undefined) set('severity', b.severity);
       if (b.enabled !== undefined) set('enabled', b.enabled);
       if (!sets.length) return reply.code(400).send({ error: 'no_fields' });
-      params.push(id);
+      sqlParams.push(id);
       const { rows } = await pool.query(
-        `UPDATE aegis.watchlist SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
+        `UPDATE aegis.watchlist SET ${sets.join(', ')} WHERE id = $${sqlParams.length} RETURNING *`, sqlParams);
       if (!rows.length) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'watchlist.update', resource: 'watchlist', resourceId: id });
       return rows[0];
@@ -85,7 +87,8 @@ export default async function darkwebRoutes(app: FastifyInstance): Promise<void>
 
   app.delete('/watchlist/:id', { preHandler: [app.requirePerms('watchlist:write')], schema: { tags: ['darkweb'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const { rowCount } = await pool.query('DELETE FROM aegis.watchlist WHERE id = $1', [id]);
       if (!rowCount) return reply.code(404).send({ error: 'not_found' });
       await audit(req, { action: 'watchlist.delete', resource: 'watchlist', resourceId: id });
@@ -106,8 +109,10 @@ export default async function darkwebRoutes(app: FastifyInstance): Promise<void>
   // ── Hits ─────────────────────────────────────────────────────────────────────
   /** GET /api/darkweb/hits — list recent hits, raising alerts for un-alerted ones. */
   app.get('/hits', { preHandler: [app.requirePerms('darkweb:read')], schema: { tags: ['darkweb'] } },
-    async (req) => {
-      const limit = Math.min(Number((req.query as { limit?: number })?.limit ?? 100), 500);
+    async (req, reply) => {
+      const q = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }).safeParse(req.query);
+      if (!q.success) return reply.code(400).send({ error: 'bad_request' });
+      const limit = q.data.limit;
       await raiseAlertsForNewHits();
       const { rows } = await pool.query(
         `SELECT h.id, h.source_id, s.name AS source_name, h.watchlist_id, h.url,
@@ -122,7 +127,8 @@ export default async function darkwebRoutes(app: FastifyInstance): Promise<void>
   /** PATCH /api/darkweb/hits/:id — triage a hit (status). */
   app.patch('/hits/:id', { preHandler: [app.requirePerms('darkweb:read')], schema: { tags: ['darkweb'] } },
     async (req, reply) => {
-      const { id } = req.params as { id: string };
+      const p = uuidParam.safeParse(req.params); if (!p.success) return reply.code(400).send({ error: 'bad_request' });
+      const { id } = p.data;
       const status = (req.body as { status?: string })?.status;
       if (!status || !HIT_STATUS.includes(status as typeof HIT_STATUS[number])) {
         return reply.code(400).send({ error: 'bad_request', message: `status must be one of ${HIT_STATUS.join(', ')}` });

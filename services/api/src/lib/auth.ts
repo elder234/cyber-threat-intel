@@ -82,14 +82,16 @@ export async function authenticate(email: string, password: string): Promise<str
 
   const ok = await verifyPassword(u.password_hash, password);
   if (!ok) {
-    const failed = (u.failed_logins ?? 0) + 1;
-    const lock = failed >= MAX_FAILED;
+    // Atomic increment to avoid lost updates under concurrent login attempts.
     await pool.query(
       `UPDATE aegis.users
-          SET failed_logins = $2,
-              locked_until = CASE WHEN $3 THEN now() + ($4 || ' minutes')::interval ELSE locked_until END
+          SET failed_logins = failed_logins + 1,
+              locked_until = CASE
+                WHEN failed_logins + 1 >= $2 THEN now() + ($3 || ' minutes')::interval
+                ELSE locked_until
+              END
         WHERE id = $1`,
-      [u.id, failed, lock, LOCK_MINUTES],
+      [u.id, MAX_FAILED, LOCK_MINUTES],
     );
     return null;
   }
