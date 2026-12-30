@@ -293,7 +293,11 @@ services:
     expose:
       - "8502"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8502/health || exit 1"]
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -H "X-Aegis-Bridge-Token: ${ROBIN_BRIDGE_TOKEN:-}"
+          http://localhost:8502/health || exit 1
       interval: 20s
       timeout: 5s
       retries: 5
