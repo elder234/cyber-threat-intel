@@ -148,7 +148,7 @@ export default async function darkwebRoutes(app: FastifyInstance): Promise<void>
         tor?: { status?: string };
         llm?: { status?: string; model?: string | null };
         engines?: { up?: number; total?: number; items?: unknown[] } | null;
-      }>(deep ? '/health?engines=1' : '/health', undefined, deep ? 60_000 : 8_000);
+      }>(deep ? '/health?engines=1' : '/health', undefined, deep ? 120_000 : 8_000);
       return {
         bridge: raw.bridge ?? 'up',
         tor: raw.tor?.status ?? 'unknown',
@@ -177,7 +177,7 @@ export default async function darkwebRoutes(app: FastifyInstance): Promise<void>
     const { query } = parsed.data;
     let raw: { status?: string; results?: BridgeResult[]; stats?: BridgeStats };
     try {
-      raw = await callBridge('/search', { query }, 120_000);
+      raw = await callBridge('/search', { query }, 240_000);
     } catch (e) {
       return reply.code((e as { statusCode?: number }).statusCode ?? 503).send({
         error: 'bridge_unavailable', message: (e as Error).message,
@@ -220,7 +220,7 @@ export default async function darkwebRoutes(app: FastifyInstance): Promise<void>
       sources?: BridgeResult[]; pivots?: string[]; search_stats?: BridgeStats;
     };
     try {
-      raw = await callBridge('/investigate', b, 240_000);
+      raw = await callBridge('/investigate', b, 420_000);
     } catch (e) {
       return reply.code((e as { statusCode?: number }).statusCode ?? 503).send({
         error: 'bridge_unavailable', message: (e as Error).message,
