@@ -1,7 +1,9 @@
 # Secrets & env
 .env
+.env.robin
 *.env
 !.env.example
+!.env.robin.example
 
 # Node
 node_modules/

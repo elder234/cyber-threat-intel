@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
-      - run: docker compose build
+      - run: docker compose --profile robin build
 
   docker-push:
     name: Push images to GHCR
@@ -111,5 +111,5 @@ jobs:
       - name: Build and push images
         run: |
           cp .env.example .env
-          docker compose build
-          docker compose push
+          docker compose --profile robin build
+          docker compose --profile robin push

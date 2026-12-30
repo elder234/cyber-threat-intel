@@ -46,11 +46,12 @@ mentions of watchlisted values you control (your domains, brands, employee email
 domains, card BINs) and alerts you when your organization's data appears to be
 exposed. Its purpose is **victim/breach notification for your own assets.**
 
-- **Read-only and Tor-only.** The collector fetches and parses public pages
-  through the Tor SOCKS proxy. It never authenticates, posts, purchases,
-  registers, solicits, or otherwise interacts with any site or actor. It
-  fails **closed**: if the Tor proxy is not configured it refuses to run and
-  never falls back to a direct/clearnet connection.
+- **Read-only, Tor fail-closed for onions.** `.onion` sources are fetched only
+  through the Tor SOCKS proxy; if the proxy is down or unset they are skipped
+  and never fall back to a direct/clearnet connection. Two clearly marked public
+  clearnet indexers (ransomware.live victim API, WikiLeaks V2 mirror) are fetched
+  directly from the VPS. Neither the collector nor the optional Robin sidecar
+  authenticates, posts, purchases, registers, solicits, or interacts.
 - **No illicit-market participation.** Aegis does not transact, and no
   illicit-market/transaction sources are seeded — the shipped scope is
   brand/victim/credential *exposure* on public leak/paste/forum pages.
@@ -58,9 +59,18 @@ exposed. Its purpose is **victim/breach notification for your own assets.**
   them is masked **before** anything is written to the database or shown in the
   console. Aegis stores *evidence that exposure occurred*, not a usable copy of a
   leaked dump. Do not use Aegis to collect, store, or redistribute stolen data.
+- **Optional AI analysis & third-party disclosure.** Enabling the Robin sidecar
+  with an LLM key in `.env.robin` sends refined queries, candidate result text, and summaries to
+  the chosen model provider (model calls go direct, not through Tor). Watchlist
+  terms and organization names can therefore be processed by a third party;
+  review that provider's terms and retention policy first. Search-only discovery
+  (real Tor + onion engines) requires no key and makes no third-party LLM calls.
+  Illicit or unlawful use of any third-party AI or search provider remains the
+  operator's responsibility.
 - **Operator responsibility.** You choose which sources to enable and supply
-  their (frequently rotating) addresses out-of-band. Confirm that monitoring a
-  given source is lawful where you operate before enabling it.
+  their (frequently rotating) addresses out-of-band. Robin-discovered candidate
+  links stay disabled until you promote and enable them. Confirm that monitoring
+  a given source is lawful where you operate before enabling it.
 
 ## Data handling
 

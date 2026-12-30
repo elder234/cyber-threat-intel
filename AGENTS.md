@@ -756,3 +756,39 @@ so the earliest appearance + device metadata narrows the original poster.
 - Verify: `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`,
   `cargo fmt --check`; API `npm run build` + `npm test`; web `npm run typecheck` /
   `npm run lint` / `npm run build`.
+
+---
+
+# Feature backlog v3 (2026-12-30) — Tor bootstrap + Robin AI sidecar
+
+Fixes the TOR monitoring gap without guessing onion addresses or simulating data.
+Hybrid sidecar: Aegis keeps watchlist, `darkweb_hits`, `aegis.raise_alert()`, RBAC
+and UI; Robin provides bootstrapped Tor, 16 real onion engines and optional LLM.
+
+- **Slim Tor (`deploy/tor/`)** replaces `dperson/torproxy`. Default-on (no
+  `--profile tor`), waits for `Bootstrapped 100%`, SOCKS on internal `aegis`
+  network only, healthcheck gates readiness. Remove dead `TOR_ENABLED` knob.
+  `darkweb.rs` marks onion failures `tor_unavailable` vs `unreachable`.
+- **Headless Robin (`deploy/robin/`, `--profile robin`)** wraps
+  `apurvsg/robin:latest` with `aegis_bridge.py` (stdlib HTTP on 8502, no
+  Streamlit, no published ports, 384m cap). `/health`, `/search`, `/investigate`
+  use Robin's own modules; never returns `inv.scraped`. Model keys go ONLY to
+  the `robin` container via gitignored `.env.robin` (template
+  `.env.robin.example`), never into API/collector containers.
+  `ROBIN_BRIDGE_URL` / `ROBIN_BRIDGE_TOKEN` in API config.
+- **Migration `0020_robin_investigations.sql`**: AI investigation records,
+  `discovered_via`/`discovered_at` + `discovery` kind on `darkweb_sources`,
+  `darkweb:run` permission (admin/analyst). Discovered sources insert disabled.
+- **API `services/api/src/routes/darkweb.ts` + `lib/redact.ts` + `lib/robin.ts`**:
+  redaction/matching ported from `darkweb.rs`; every untrusted string bounded and
+  redacted before DB/UI; hits derived ONLY from watchlist matches on titles,
+  links and summary; source CRUD enforces `.onion` → `is_onion=true`.
+- **UI `web/src/pages/Darkweb.tsx`**: Tor/engine/LLM health + live check,
+  search-only (free, no key) and AI investigation panels, candidate source
+  promote/edit/enable controls.
+- **Verification**: hermetic CI stays green. Manual live check on the VPS:
+  `--profile robin up -d` → `Bootstrapped 100%` → `/api/darkweb/health` reports
+  `tor: up` + `enginesUp > 0` → `/search` returns real `.onion` links →
+  `/investigate` with a model key returns a grounded redacted report →
+  `darkweb_hits` dedupes and `raise_alert()` fires → stop `tor`, confirm
+  fail-closed. Never fabricate Tor results in tests or CI.

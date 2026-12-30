@@ -18,6 +18,7 @@ import type {
   AlertRuleConditions, ChannelTestResult,
   ContainerAudit, ContainerAuditDetail, ContainerAuditKind,
   WatchEntry, WatchKind, DarkwebSource, DarkwebHit, DarkwebHitStatus,
+  DarkwebHealth, DarkwebInvestigation, DarkwebSearchResponse,
   PcapAnalysis, ExposureAudit, VideoFingerprint,
 } from './types';
 
@@ -318,7 +319,21 @@ export const api = {
       kind: WatchKind; value: string; label: string; severity: Severity; enabled: boolean;
     }>) => request<WatchEntry>(`/darkweb/watchlist/${id}`, { method: 'PATCH', body }),
     removeWatch: (id: string) => request<void>(`/darkweb/watchlist/${id}`, { method: 'DELETE' }),
+    health: (deep = false) => request<DarkwebHealth>('/darkweb/health', { query: deep ? { deep: '1' } : undefined }),
+    search: (query: string) => request<DarkwebSearchResponse>('/darkweb/search', { method: 'POST', body: { query } }),
+    investigate: (body: {
+      query: string; preset?: string; max_results?: number; max_scrape?: number;
+    }) => request<DarkwebInvestigation>('/darkweb/investigate', { method: 'POST', body }),
+    investigations: (limit = 20) => request<{ data: DarkwebInvestigation[] }>('/darkweb/investigations', { query: { limit } }),
     sources: () => request<{ data: DarkwebSource[] }>('/darkweb/sources'),
+    addSource: (body: {
+      name: string; kind: 'leak_site' | 'paste' | 'forum'; url: string;
+      format?: 'html' | 'json'; enabled?: boolean; poll_interval_secs?: number;
+    }) => request<DarkwebSource>('/darkweb/sources', { method: 'POST', body }),
+    updateSource: (id: string, body: Partial<{
+      name: string; url: string; kind: 'leak_site' | 'paste' | 'forum';
+      format: 'html' | 'json'; enabled: boolean; poll_interval_secs: number;
+    }>) => request<DarkwebSource>(`/darkweb/sources/${id}`, { method: 'PATCH', body }),
     hits: (limit = 100) => request<{ data: DarkwebHit[] }>('/darkweb/hits', { query: { limit } }),
     triageHit: (id: string, status: DarkwebHitStatus) =>
       request<{ id: string; status: DarkwebHitStatus }>(`/darkweb/hits/${id}`, { method: 'PATCH', body: { status } }),

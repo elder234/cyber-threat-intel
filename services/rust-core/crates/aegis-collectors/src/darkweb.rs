@@ -309,17 +309,17 @@ pub async fn poll_all(pool: &Pool, tor_socks: Option<&str>) -> anyhow::Result<us
     let mut total_hits = 0usize;
 
     for src in &sources {
-        let client = if src.is_onion {
+        let (client, via_tor) = if src.is_onion {
             match &tor {
-                Some(c) => c,
+                Some(c) => (c, true),
                 None => {
                     tracing::error!(source = %src.name, "onion source without Tor proxy — skipped (fail-closed)");
-                    mark_source_health(pool, &src.id, "unreachable").await.ok();
+                    mark_source_health(pool, &src.id, "tor_unavailable").await.ok();
                     continue;
                 }
             }
         } else {
-            &clearnet
+            (&clearnet, false)
         };
         match poll_source(pool, client, src, &watch).await {
             Ok(n) => {
@@ -327,14 +327,33 @@ pub async fn poll_all(pool: &Pool, tor_socks: Option<&str>) -> anyhow::Result<us
                 mark_source_health(pool, &src.id, "ok").await.ok();
             }
             Err(e) => {
-                tracing::warn!(source = %src.name, error = %format!("{e:#}"), "dark-web poll failed");
-                mark_source_health(pool, &src.id, "unreachable").await.ok();
+                let health = if via_tor && tor_proxy_failure(e.as_ref()) {
+                    "tor_unavailable"
+                } else {
+                    "unreachable"
+                };
+                tracing::warn!(source = %src.name, health, error = %format!("{e:#}"), "dark-web poll failed");
+                mark_source_health(pool, &src.id, health).await.ok();
             }
         }
         // Jittered delay between sources (polite + less fingerprintable).
         tokio::time::sleep(jitter(Duration::from_secs(5))).await;
     }
     Ok(total_hits)
+}
+
+/// Distinguish a broken Tor proxy / circuit from a single dead onion service,
+/// so the console reports "Tor down" rather than blaming every source.
+fn tor_proxy_failure(err: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(e) = cur {
+        let msg = e.to_string().to_lowercase();
+        if msg.contains("socks") || msg.contains("proxy") || msg.contains("connection refused") {
+            return true;
+        }
+        cur = e.source();
+    }
+    false
 }
 
 /// Fetch one source and upsert any matches. Read-only GET. For `json` sources
@@ -571,5 +590,15 @@ mod tests {
         let body = r#"[{"victim":"","domain":"","url":""},{"x":42}]"#;
         let docs = json_docs(body, "https://source/api");
         assert!(docs.is_empty());
+    }
+
+    #[test]
+    fn tor_proxy_failure_distinguishes_proxy_from_source() {
+        let proxy_err: anyhow::Error =
+            std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "socks5 connect failed").into();
+        assert!(tor_proxy_failure(proxy_err.as_ref()));
+
+        let source_err: anyhow::Error = anyhow::anyhow!("HTTP status 503 Service Unavailable");
+        assert!(!tor_proxy_failure(source_err.as_ref()));
     }
 }

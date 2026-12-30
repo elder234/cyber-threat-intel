@@ -44,6 +44,10 @@ const schema = z.object({
   SMTP_FROM: z.string().default('Aegis CTI <aegis@localhost>'),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   ALERTS_ENABLED: z.coerce.boolean().default(true),
+
+  // ── Robin headless sidecar (opt-in --profile robin) ────────────────────────
+  ROBIN_BRIDGE_URL: z.string().url().optional(),
+  ROBIN_BRIDGE_TOKEN: z.string().optional(),
 })
   .superRefine((val, ctx) => {
     if (val.JWT_ACCESS_SECRET === val.JWT_REFRESH_SECRET) {

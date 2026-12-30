@@ -245,10 +245,52 @@ services:
       retries: 10
     networks: [aegis]
 
-  # ── Tor proxy (optional; enable with `--profile tor`) ──────────────────────
+  # ── Tor SOCKS proxy — bootstrap-gated, default on, internal only ────────────
+  # Waits for "Bootstrapped 100%" before reporting healthy so dark-web polling
+  # doesn't mistake a starting circuit for a dead source. No published ports.
   tor:
-    image: dperson/torproxy:latest
+    build:
+      context: ./deploy/tor
+      dockerfile: Dockerfile
+    image: ghcr.io/elder234/aegis-cti-tor:latest
     restart: unless-stopped
-    mem_limit: 128m
-    profiles: ["tor"]
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q 'Bootstrapped 100%' /var/log/tor/notices.log && nc -z 127.0.0.1 9050"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [aegis]
+
+  # ── Robin headless bridge (OPT-IN: --profile robin) ─────────────────────────
+  # Upstream Robin image provides Tor + 16 onion search engines + LLM pipeline.
+  # This service exposes ONLY a small internal HTTP bridge (no Streamlit UI, no
+  # published port, no Docker socket). LLM keys are passed solely to this
+  # container and never reach the API or collectors.
+  #   docker compose --profile robin up -d
+  robin:
+    build:
+      context: ./deploy/robin
+      dockerfile: Dockerfile
+    image: ghcr.io/elder234/aegis-cti-robin:latest
+    restart: unless-stopped
+    mem_limit: 384m
+    profiles: ["robin"]
+    # LLM keys live exclusively here, so they never enter the API or collectors.
+    env_file:
+      - path: .env.robin
+        required: false
+    environment:
+      ROBIN_BRIDGE_PORT: "8502"
+      ROBIN_BRIDGE_TOKEN: ${ROBIN_BRIDGE_TOKEN:-}
+      ROBIN_DEFAULT_PRESET: ${ROBIN_DEFAULT_PRESET:-threat_intel}
+    expose:
+      - "8502"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8502/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     networks: [aegis]

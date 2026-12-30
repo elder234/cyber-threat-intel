@@ -317,7 +317,7 @@ export interface MalwareSampleDetail extends MalwareSample {
 
 // ── Module 12: dark-web monitor ──────────────────────────────────────────────
 export type WatchKind = 'domain' | 'email' | 'keyword' | 'brand' | 'bin';
-export type DarkwebSourceKind = 'leak_site' | 'paste' | 'forum';
+export type DarkwebSourceKind = 'leak_site' | 'paste' | 'forum' | 'discovery';
 export type DarkwebHitStatus = 'new' | 'reviewed' | 'false_positive' | 'actioned';
 
 export interface WatchEntry {
@@ -335,12 +335,65 @@ export interface DarkwebSource {
   id: string;
   name: string;
   kind: DarkwebSourceKind;
+  url: string;
   format: 'html' | 'json';
   is_onion: boolean;
   enabled: boolean;
   poll_interval_secs: number;
   last_polled_at: string | null;
   health: string | null;
+  discovered_via: 'manual' | 'robin';
+  discovered_at: string | null;
+}
+
+export interface DarkwebHealth {
+  bridge: 'up' | 'down';
+  tor: 'up' | 'starting' | 'down' | 'unknown';
+  llm: 'up' | 'down' | 'configured' | 'none';
+  llmModel: string | null;
+  enginesUp: number;
+  enginesTotal: number;
+  engines?: { name: string; status: string }[];
+  message?: string;
+}
+
+export interface DarkwebSearchResult {
+  title: string;
+  link: string;
+}
+
+export interface DarkwebSearchResponse {
+  status: string;
+  query: string;
+  results: DarkwebSearchResult[];
+  stats: {
+    engines_queried: number;
+    engines_answered: number;
+    engines_empty: number;
+    engines_failed: number;
+    results_kept: number;
+    distinct_hosts: number;
+  };
+  sourceId: string;
+  hitsCreated: number;
+  enginesUnreachable: boolean;
+}
+
+export interface DarkwebInvestigation {
+  id: string;
+  query: string;
+  refined_query: string | null;
+  preset: string;
+  status: string;
+  model: string | null;
+  summary: string;
+  sources: DarkwebSearchResult[];
+  pivots: string[];
+  search_stats: Record<string, number>;
+  requested_by: string | null;
+  created_at: string;
+  hitsCreated?: number;
+  sourceId?: string;
 }
 
 export interface DarkwebHit {

@@ -97,6 +97,39 @@ images; a VPS deploy should pull, not compile).
 Migrations run automatically on API startup (see `services/api/src/db/migrate.ts`).
 A default admin is seeded from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
 
+### Dark-web monitoring (Tor + optional Robin sidecar)
+
+The slim Tor service (`deploy/tor/`) is **default-on** and waits for
+`Bootstrapped 100%` before reporting healthy. `TOR_SOCKS_PROXY=socks5h://tor:9050`
+routes every `.onion` collector fetch through Tor; onion sources fail closed with
+no clearnet fallback. Two public clearnet indexers (ransomware.live, WikiLeaks
+V2) poll directly.
+
+For live onion-engine discovery and AI investigations, opt in to the headless
+Robin sidecar (built from `apurvsg/robin:latest`, no Streamlit UI, no published
+ports):
+
+```bash
+# LLM keys go ONLY into .env.robin (never into .env / API / collectors):
+cp .env.robin.example .env.robin   # add one key, or leave blank for search-only
+docker compose --profile robin up -d --build
+```
+
+The Dark-web console then shows live Tor/engine/LLM health and lets analysts run
+search-only discovery (free, no key) or an AI investigation, inspect cited onion
+links, and promote operator-approved candidates into `darkweb_sources` (disabled
+until enabled). See `docs/SECURITY.md` and `docs/LEGAL.md` before enabling sources
+or supplying watchlist terms to a third-party LLM.
+
+On a small (1.9 GiB, no-swap) VPS, Robin is profile-gated to protect the memory
+budget. Bring up only the services you need alongside it, e.g.:
+
+```bash
+docker compose --profile robin up -d postgres redis api web cloudflared tor collectors robin
+```
+
+(omitting `opensearch`, `worker`, `scanner`, and `analyzer`).
+
 ## Kubernetes
 
 ```bash
