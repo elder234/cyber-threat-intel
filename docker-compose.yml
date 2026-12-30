@@ -145,6 +145,9 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      # The API applies db/migrations on boot; wait for its healthcheck so Rust
+      # services never run against an empty schema on first boot.
+      api: { condition: service_healthy }
     networks: [aegis]
 
   # ── Rust collectors — OSINT + threat feeds ─────────────────────────────────
@@ -163,6 +166,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      api: { condition: service_healthy }
     networks: [aegis]
 
   # ── Rust scanner — network/TLS/HTTP scanning worker ─────────────────────────
@@ -181,6 +185,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      api: { condition: service_healthy }
     networks: [aegis]
 
   # ── Web console — React SPA + Nginx reverse proxy ───────────────────────────
