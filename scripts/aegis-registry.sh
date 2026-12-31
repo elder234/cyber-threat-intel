@@ -94,14 +94,13 @@ with_hub_login() {
     "$fn" "$@"
     return
   fi
-  local tmp
-  tmp="$(mktemp -d)"
-  chmod 700 "$tmp"
-  cleanup() { rm -rf "$tmp"; }
-  trap cleanup EXIT
-  printf '%s' "$DOCKERHUB_TOKEN" | DOCKER_CONFIG="$tmp" docker login docker.io \
+  # Global so the EXIT trap can still see it after this function returns.
+  AEGIS_TMP_DOCKER_CONFIG="$(mktemp -d)"
+  chmod 700 "$AEGIS_TMP_DOCKER_CONFIG"
+  trap 'rm -rf "${AEGIS_TMP_DOCKER_CONFIG:-}"' EXIT
+  printf '%s' "$DOCKERHUB_TOKEN" | DOCKER_CONFIG="$AEGIS_TMP_DOCKER_CONFIG" docker login docker.io \
     -u "$DOCKERHUB_USERNAME" --password-stdin >/dev/null
-  DOCKER_CONFIG="$tmp" "$fn" "$@"
+  DOCKER_CONFIG="$AEGIS_TMP_DOCKER_CONFIG" "$fn" "$@"
 }
 
 check_compose() {
