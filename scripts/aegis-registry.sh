@@ -151,22 +151,31 @@ check_private_repos() {
   fi
   local ns="${DOCKERHUB_USERNAME}"
   local api="https://hub.docker.com/v2/repositories/${ns}"
-  local img name code body resp
+  local img name code body resp jwt
   resp="$(mktemp)"
+  # PATs cannot be used directly as Bearer tokens on the Hub API; exchange the
+  # PAT for a short-lived JWT first (POST /v2/auth/token).
+  code="$(curl -sS -o "$resp" -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' \
+    -d "{\"identifier\":\"${ns}\",\"secret\":\"${DOCKERHUB_TOKEN}\"}" \
+    'https://hub.docker.com/v2/auth/token')" || fail "Docker Hub authentication request failed"
+  [[ "$code" == "200" ]] || fail "Docker Hub authentication failed (${code}): $(head -c 200 "$resp")"
+  jwt="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["access_token"])' "$resp")" \
+    || fail "Docker Hub auth response missing access_token"
   for img in "${IMAGES[@]}"; do
     name="${img##*/}"; name="${name%%:*}"
     code="$(curl -sS -o "$resp" -w '%{http_code}' \
-      -H "Authorization: Bearer ${DOCKERHUB_TOKEN}" "${api}/${name}/")" \
+      -H "Authorization: Bearer ${jwt}" "${api}/${name}/")" \
       || fail "Docker Hub API request failed for ${ns}/${name}"
     body="$(cat "$resp")"
     if [[ "$code" == "404" ]]; then
       # Attempt to create the repo as PRIVATE; if the token lacks scope, give
       # the exact dashboard steps instead of pushing to an auto-created public repo.
       code="$(curl -sS -o "$resp" -w '%{http_code}' \
-        -X POST -H "Authorization: Bearer ${DOCKERHUB_TOKEN}" \
+        -X POST -H "Authorization: Bearer ${jwt}" \
         -H 'Content-Type: application/json' \
-        -d "{\"name\":\"${name}\",\"is_private\":true,\"description\":\"Aegis CTI private image\"}" \
-        "${api}/")" || true
+        -d "{\"name\":\"${name}\",\"namespace\":\"${ns}\",\"is_private\":true,\"description\":\"Aegis CTI private image\"}" \
+        "https://hub.docker.com/v2/namespaces/${ns}/repositories")" || true
       body="$(cat "$resp" 2>/dev/null || true)"
       [[ "$code" == "201" ]] || fail "private repo ${ns}/${name} does not exist (create it as PRIVATE at https://hub.docker.com/repository/create?name=${name}, or grant Delete+Write scope to your token)"
       log "created private repo ${ns}/${name}"
