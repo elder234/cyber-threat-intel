@@ -16,7 +16,7 @@
 #   export AEGIS_IMAGE_REPO=<dockerhub-username>/aegis-cti
 #   export DOCKERHUB_USERNAME=<dockerhub-username>
 #   export DOCKERHUB_TOKEN_FILE=/root/.aegis-dockerhub-token   # chmod 600
-#   ./scripts/aegis-registry.sh check|build|publish|push|pull|audit
+#   ./scripts/aegis-registry.sh check|build|publish|push|pull|audit|env
 #
 # Or one private repo per image (Docker Hub paid / other registry):
 #   export AEGIS_IMAGE_PREFIX=<dockerhub-username>
