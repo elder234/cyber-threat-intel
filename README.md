@@ -86,13 +86,32 @@ cp .env.example .env            # then edit secrets & API keys
 docker run --rm -it -v "$PWD/deploy/cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared tunnel login
 docker run --rm -it -v "$PWD/deploy/cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared tunnel create aegis
 cp deploy/cloudflared/config.yml.example deploy/cloudflared/config.yml   # fill UUID + domain
-docker compose up -d            # pulls prebuilt ghcr.io images (no build on the box)
+docker compose up -d            # pulls prebuilt images (no build on the box)
 #   Dashboard:  https://yourdomain.com    (put the hostname behind Cloudflare Access)
 #   API health: curl https://yourdomain.com/api/health
 ```
 
-Use `docker compose up -d --build` only when building from source (CI publishes the
-images; a VPS deploy should pull, not compile).
+Use `docker compose up -d --build` only when building from source (CI or
+`scripts/aegis-registry.sh` publishes the images; a VPS deploy should pull, not
+compile).
+
+### Private Docker Hub registry (build-and-pull without GitHub Actions)
+
+`AEGIS_IMAGE_PREFIX` selects the registry/namespace (default
+`ghcr.io/elder234`). Set it to your Docker Hub username to build on the VPS and
+publish/pull **private** images:
+
+```bash
+export AEGIS_IMAGE_PREFIX=<dockerhub-username>
+export DOCKERHUB_USERNAME=<dockerhub-username>
+export DOCKERHUB_TOKEN_FILE=/root/.aegis-dockerhub-token   # chmod 600
+./scripts/aegis-registry.sh publish   # preflight + build + secret audit + private-repo check + push
+./scripts/aegis-registry.sh pull      # on any other host
+```
+
+The script enforces zero published host ports, refuses public repos, audits
+built images for baked secrets, and uses an ephemeral Docker login so no token is
+left in `~/.docker/config.json`. Full setup: [`docs/DOCKERHUB.md`](docs/DOCKERHUB.md).
 
 Migrations run automatically on API startup (see `services/api/src/db/migrate.ts`).
 A default admin is seeded from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
