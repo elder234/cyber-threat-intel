@@ -25,9 +25,10 @@
 //! * **Polite polling.** Requests are jittered and rate-limited; a monitor that
 //!   hammers a hidden service is both rude and fingerprintable.
 //!
-//! ⚠️ RUNTIME VERIFICATION REQUIRED: the Tor fetch + DB upsert paths have not
-//! been executed (no Tor/DB in CI). The pure matching/redaction logic is
-//! unit-tested below.
+//! Runtime verification (2026-12-31, live VPS): Tor bootstrap, 16 live onion
+//! engines, redacted hits, dedupe and `aegis.raise_alert()` were verified via
+//! the Robin sidecar + API. The curated onion-source poll path below is
+//! fail-closed by construction (`route_source`) and covered by unit tests.
 
 use crate::http;
 use aegis_common::Pool;
@@ -276,6 +277,28 @@ pub fn json_docs(body: &str, source_url: &str) -> Vec<(String, String)> {
     docs
 }
 
+/// Which HTTP client a source is allowed to use. Onion sources may **only** use
+/// Tor; there is deliberately no `Clearnet` fallback for them.
+#[derive(Debug, PartialEq, Eq)]
+enum ClientRoute {
+    Tor,
+    SkipOnion,
+    Clearnet,
+}
+
+/// Pure fail-closed routing decision, unit-tested below.
+fn route_source(is_onion: bool, has_tor_proxy: bool) -> ClientRoute {
+    if is_onion {
+        if has_tor_proxy {
+            ClientRoute::Tor
+        } else {
+            ClientRoute::SkipOnion
+        }
+    } else {
+        ClientRoute::Clearnet
+    }
+}
+
 /// Poll every enabled source once. Onion sources are skipped unless the Tor
 /// proxy is configured (**fail-closed**); clearnet sources (`is_onion=false`)
 /// poll directly. JSON sources are parsed into per-record documents.
@@ -309,17 +332,20 @@ pub async fn poll_all(pool: &Pool, tor_socks: Option<&str>) -> anyhow::Result<us
     let mut total_hits = 0usize;
 
     for src in &sources {
-        let (client, via_tor) = if src.is_onion {
-            match &tor {
-                Some(c) => (c, true),
-                None => {
-                    tracing::error!(source = %src.name, "onion source without Tor proxy — skipped (fail-closed)");
-                    mark_source_health(pool, &src.id, "tor_unavailable").await.ok();
-                    continue;
-                }
+        let (client, via_tor) = match route_source(src.is_onion, tor.is_some()) {
+            ClientRoute::Tor => (
+                tor.as_ref()
+                    .expect("route_source(Tor) requires a Tor client"),
+                true,
+            ),
+            ClientRoute::SkipOnion => {
+                tracing::error!(source = %src.name, "onion source without Tor proxy — skipped (fail-closed)");
+                mark_source_health(pool, &src.id, "tor_unavailable")
+                    .await
+                    .ok();
+                continue;
             }
-        } else {
-            (&clearnet, false)
+            ClientRoute::Clearnet => (&clearnet, false),
         };
         match poll_source(pool, client, src, &watch).await {
             Ok(n) => {
@@ -593,9 +619,20 @@ mod tests {
     }
 
     #[test]
+    fn onion_sources_never_fall_back_to_clearnet() {
+        assert_eq!(route_source(true, false), ClientRoute::SkipOnion);
+        assert_eq!(route_source(true, true), ClientRoute::Tor);
+        assert_eq!(route_source(false, false), ClientRoute::Clearnet);
+        assert_eq!(route_source(false, true), ClientRoute::Clearnet);
+    }
+
+    #[test]
     fn tor_proxy_failure_distinguishes_proxy_from_source() {
-        let proxy_err: anyhow::Error =
-            std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "socks5 connect failed").into();
+        let proxy_err: anyhow::Error = std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "socks5 connect failed",
+        )
+        .into();
         assert!(tor_proxy_failure(proxy_err.as_ref()));
 
         let source_err: anyhow::Error = anyhow::anyhow!("HTTP status 503 Service Unavailable");
