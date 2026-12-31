@@ -209,7 +209,7 @@ for line in sys.stdin:
                 print(f"secret-looking label in image: {k}", file=sys.stderr); sys.exit(1)
 '
     hist="$(docker history --no-trunc "$img")"
-    if printf '%s' "$hist" | grep -Eq '(COPY|ADD).*(\.env([^.]|$)|credential.*\.json|\.pem|\.key)|ARG[[:space:]]+.*(SECRET|TOKEN|PASSWORD|API_KEY)'; then
+    if printf '%s' "$hist" | grep -Eq '(COPY|ADD).*(\.env(\.(robin|local|production|dev|registry))?([[:space:]/"'"'"']|$)|credential.*\.json|\.pem|\.key)|ARG[[:space:]]+.*(SECRET|TOKEN|PASSWORD|API_KEY)'; then
       fail "image history of $img shows a secret COPY/ADD or build ARG"
     fi
     # Runtime filesystem check inside the image (entrypoint overridden, never started as a service).
