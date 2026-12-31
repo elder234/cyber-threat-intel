@@ -82,10 +82,15 @@ aegis-cti/
 git clone <repo> aegis-cti && cd aegis-cti
 cp .env.example .env            # then edit secrets & API keys
 # Cloudflare Tunnel — zero open ports: the VPS dials OUT, Cloudflare serves your
-# domain on 443. One-time setup (same docker image the compose service uses):
-docker run --rm -it -v "$PWD/deploy/cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared tunnel login
-docker run --rm -it -v "$PWD/deploy/cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared tunnel create aegis
-cp deploy/cloudflared/config.yml.example deploy/cloudflared/config.yml   # fill UUID + domain
+# domain on 443. Dashboard-managed setup (no browser login on the VPS):
+#   1. Zero Trust → Networks → Tunnels → Create a tunnel (Docker) → copy the token
+#   2. Public Hostname: aegisct.elder.tk → HTTP → web:8090
+#   3. On the VPS: install the token root-only and point compose at it:
+#        install -m 0400 -o 65532 -g 65532 /dev/null /root/.aegis-cloudflared-token
+#        printf '%s' '<TUNNEL_TOKEN>' > /root/.aegis-cloudflared-token
+#        echo 'CLOUDFLARE_TUNNEL_TOKEN_FILE=/root/.aegis-cloudflared-token' >> .env
+#      Or run scripts/setup-tunnel.sh <TUNNEL_TOKEN> [hostname].
+#   For CLI-managed tunnels (cert.pem + config.yml), see deploy/cloudflared/config.yml.example.
 docker compose up -d            # pulls prebuilt images (no build on the box)
 #   Dashboard:  https://yourdomain.com    (put the hostname behind Cloudflare Access)
 #   API health: curl https://yourdomain.com/api/health

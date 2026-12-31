@@ -1,4 +1,10 @@
-# Cloudflare Tunnel configuration — copy to config.yml and fill in the UUID + domain.
+# CLI-managed Cloudflare Tunnel configuration (optional).
+# Preferred on the VPS: dashboard-managed tunnel + token file, see
+# scripts/setup-tunnel.sh (no cert.pem, no config.yml, no credentials JSON).
+#
+# If you instead use CLI-managed tunnels, copy to config.yml and fill in the
+# UUID + domain; docker-compose.yml's cloudflared command can be overridden with
+# `tunnel --config /etc/cloudflared/config.yml --no-autoupdate run`.
 #
 # One-time setup (run on the VPS from the repo root, using the same docker image
 # that the compose `cloudflared` service uses):
@@ -32,7 +38,7 @@ credentials-file: /etc/cloudflared/<your-tunnel-uuid>.json
 ingress:
   # The dashboard SPA + /api + /ws are served by nginx in the `web` container.
   - hostname: yourdomain.com
-    service: http://web:8080
+    service: http://web:8090
 
   # Catch-all — anything not matched above returns 404.
   - service: http_status:404

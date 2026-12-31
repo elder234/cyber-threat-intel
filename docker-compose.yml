@@ -204,31 +204,33 @@ services:
     mem_limit: 256m
     depends_on:
       api: { condition: service_started }
-    # Container nginx listens on 8080 only (unprivileged). This service is
+    # Container nginx listens on 8090 only (unprivileged). This service is
     # deliberately NOT published to the host — the cloudflared tunnel below is
-    # the only public entrypoint.
+    # the only public entrypoint (tunnel target: http://web:8090).
     expose:
-      - "8080"
+      - "8090"
     networks: [aegis]
 
   # ── Cloudflare Tunnel — sole public entrypoint (ZERO published ports) ───────
   # cloudflared dials OUT to the Cloudflare edge; yourdomain.com is served by
   # Cloudflare on 443 with a browser-trusted cert. The VPS has no open inbound
-  # ports at all (egress-only). One-time setup from the repo root:
-  #   docker run --rm -it -v "$PWD/deploy/cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared tunnel login
-  #   docker run --rm -it -v "$PWD/deploy/cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared tunnel create aegis
-  #   cp deploy/cloudflared/config.yml.example deploy/cloudflared/config.yml  # fill UUID + domain
-  #   docker run --rm -it -v "$PWD/deploy/cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared tunnel route dns <uuid> yourdomain.com
+  # ports at all (egress-only). Dashboard-managed (remote) tunnel: create it in
+  # Zero Trust → Networks → Tunnels, add Public Hostname
+  # `aegisct.elder.tk → HTTP → web:8090`, then run scripts/setup-tunnel.sh.
   # Put the public hostname behind a Cloudflare Access application so the
   # dashboard is not open to anyone who reaches the domain (the app's own JWT
   # login is the second layer).
+  # The tunnel token lives root-only 0400 outside the repo (uid 65532 readable);
+  # set CLOUDFLARE_TUNNEL_TOKEN_FILE in .env to its path.
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     mem_limit: 64m
-    command: tunnel --config /etc/cloudflared/config.yml --no-autoupdate run
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN_FILE: /etc/cloudflared/token
     volumes:
-      - ./deploy/cloudflared:/etc/cloudflared:ro
+      - ${CLOUDFLARE_TUNNEL_TOKEN_FILE:-./deploy/cloudflared/token}:/etc/cloudflared/token:ro
     depends_on:
       web: { condition: service_started }
     networks: [aegis]
