@@ -4,7 +4,10 @@
 # add --build to compile from source locally)
 # Image registry is configurable for offline/stalled-CI builds:
 #   AEGIS_IMAGE_PREFIX=ghcr.io/elder234  (default: GHCR)
-#   AEGIS_IMAGE_PREFIX=<dockerhub-user>  (private Docker Hub repos; see docs/DOCKERHUB.md)
+#   AEGIS_IMAGE_PREFIX=<dockerhub-user>  (private Docker Hub repos, 1 per image)
+#   AEGIS_IMAGE_REPO=<ns>/aegis-cti      (single PRIVATE repo, tagged :api/:rust/...;
+#                                         fits Docker Hub's free 1-private-repo plan)
+# See docs/DOCKERHUB.md.
 # ZERO host ports are published. The dashboard is reached ONLY through the
 # Cloudflare Tunnel (cloudflared service) at https://yourdomain.com — the VPS
 # makes outbound connections only. One-time setup (see README):
@@ -109,7 +112,7 @@ services:
 
   # ── Node.js API — REST + GraphQL + WS ──────────────────────────────────────
   api:
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-api:latest
+    image: ${AEGIS_API_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-api:latest}
     build:
       context: .
       dockerfile: services/api/Dockerfile
@@ -134,7 +137,7 @@ services:
 
   # ── Rust worker — background jobs, feed parsing, IOC processing ─────────────
   worker:
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest
+    image: ${AEGIS_RUST_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest}
     build:
       context: ./services/rust-core
       dockerfile: Dockerfile
@@ -155,7 +158,7 @@ services:
 
   # ── Rust collectors — OSINT + threat feeds ─────────────────────────────────
   collectors:
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest
+    image: ${AEGIS_RUST_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest}
     build:
       context: ./services/rust-core
       dockerfile: Dockerfile
@@ -174,7 +177,7 @@ services:
 
   # ── Rust scanner — network/TLS/HTTP scanning worker ─────────────────────────
   scanner:
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest
+    image: ${AEGIS_RUST_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest}
     build:
       context: ./services/rust-core
       dockerfile: Dockerfile
@@ -193,7 +196,7 @@ services:
 
   # ── Web console — React SPA + Nginx reverse proxy ───────────────────────────
   web:
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-web:latest
+    image: ${AEGIS_WEB_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-web:latest}
     build:
       context: ./web
       dockerfile: Dockerfile
@@ -232,7 +235,7 @@ services:
 
   # ── Aegis analyzer sidecar — Module 9 malware static analysis ─────────────
   analyzer:
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest
+    image: ${AEGIS_RUST_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-rust:latest}
     build:
       context: ./services/rust-core
       dockerfile: Dockerfile
@@ -260,7 +263,7 @@ services:
     build:
       context: ./deploy/tor
       dockerfile: Dockerfile
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-tor:latest
+    image: ${AEGIS_TOR_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-tor:latest}
     restart: unless-stopped
     mem_limit: 96m
     healthcheck:
@@ -281,7 +284,7 @@ services:
     build:
       context: ./deploy/robin
       dockerfile: Dockerfile
-    image: ${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-robin:latest
+    image: ${AEGIS_ROBIN_IMAGE:-${AEGIS_IMAGE_PREFIX:-ghcr.io/elder234}/aegis-cti-robin:latest}
     restart: unless-stopped
     mem_limit: 384m
     profiles: ["robin"]

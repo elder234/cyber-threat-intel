@@ -11,15 +11,21 @@ same script.
 
 ## What gets published
 
-Only the 5 images Aegis builds:
+Only the 5 images Aegis builds. By default they go into **one private repo** with
+five tags (`AEGIS_IMAGE_REPO=<namespace>/aegis-cti`), which fits Docker Hub's
+free plan allowance of **1 private repository**:
 
-| Image | Contents |
+| Tag in `<namespace>/aegis-cti` | Contents |
 |---|---|
-| `aegis-cti-api:latest` | Node API + `db/migrations` |
-| `aegis-cti-rust:latest` | All four Rust binaries (`worker`, `collectors`, `scanner`, `analyzer`) |
-| `aegis-cti-web:latest` | React SPA + nginx reverse proxy |
-| `aegis-cti-tor:latest` | Slim, bootstrap-gated Tor SOCKS proxy |
-| `aegis-cti-robin:latest` | Headless Robin + internal Aegis bridge |
+| `:api` | Node API + `db/migrations` |
+| `:rust` | All four Rust binaries (`worker`, `collectors`, `scanner`, `analyzer`) |
+| `:web` | React SPA + nginx reverse proxy |
+| `:tor` | Slim, bootstrap-gated Tor SOCKS proxy |
+| `:robin` | Headless Robin + internal Aegis bridge |
+
+Setting `AEGIS_IMAGE_PREFIX=<namespace>` instead uses five separate repos
+(`<namespace>/aegis-cti-{api,rust,web,tor,robin}:latest`) — useful on paid plans
+or other registries.
 
 Third-party base images (`postgres`, `redis`, `cloudflare/cloudflared`) are pulled
 directly and **never** re-pushed. `docker compose push` would attempt to push
@@ -52,9 +58,10 @@ those too — `scripts/aegis-registry.sh` pushes only the 5 Aegis images.
    New Access Token** with **Read, Write, Delete** scope (Delete is only needed
    if you want the script to auto-create missing private repos; otherwise create
    them by hand in the UI and Read/Write is enough).
-2. Create the 5 repositories as **Private**:
-   `aegis-cti-api`, `aegis-cti-rust`, `aegis-cti-web`, `aegis-cti-tor`,
-   `aegis-cti-robin` (under your username or an organization).
+2. Create the repository `aegis-cti` as **Private** under your username (or let
+   the script create it automatically). On a paid plan you can alternatively
+   create five private repos `aegis-cti-{api,rust,web,tor,robin}` and use
+   `AEGIS_IMAGE_PREFIX` instead.
 3. On the build host, save the token without putting it in shell history or git:
 
    ```bash
@@ -69,8 +76,8 @@ those too — `scripts/aegis-registry.sh` pushes only the 5 Aegis images.
 cd /root/cyber-threat-intel
 git pull --ff-only
 
-export AEGIS_IMAGE_PREFIX=<dockerhub-username>
-export DOCKERHUB_USERNAME=<dockerhub-username>
+export AEGIS_IMAGE_REPO=<dockerhub-username>/aegis-cti
+export DOCKERHUB_USERNAME=<dockerhub-username>   # optional, defaults to namespace
 export DOCKERHUB_TOKEN_FILE=/root/.aegis-dockerhub-token
 
 ./scripts/aegis-registry.sh check     # preflight: ports, Dockerfiles, compose
@@ -79,7 +86,7 @@ export DOCKERHUB_TOKEN_FILE=/root/.aegis-dockerhub-token
 
 `publish` builds with `docker compose --profile robin build` locally (the same
 build that already works on the VPS), audits each image, verifies repo privacy,
-and pushes all 5 tags as `:latest`.
+and pushes the 5 tags (`:api`, `:rust`, `:web`, `:tor`, `:robin`).
 
 ## Pull + start on any host
 
@@ -90,11 +97,13 @@ cd /root/cyber-threat-intel
 cp .env.example .env                  # then set real DB/Redis/JWT/admin secrets
 cp .env.robin.example .env.robin      # optional: LLM keys, robin container only
 
-export AEGIS_IMAGE_PREFIX=<dockerhub-username>
+export AEGIS_IMAGE_REPO=<dockerhub-username>/aegis-cti
 export DOCKERHUB_USERNAME=<dockerhub-username>
 export DOCKERHUB_TOKEN_FILE=/root/.aegis-dockerhub-token
 
 ./scripts/aegis-registry.sh pull
+# Persist the image coordinates in .env so later `docker compose up` uses them too:
+grep -q '^AEGIS_IMAGE_REPO=' .env || echo "AEGIS_IMAGE_REPO=$AEGIS_IMAGE_REPO" >> .env
 docker compose --profile robin up -d --force-recreate
 ```
 
@@ -105,8 +114,9 @@ docker compose --profile robin up -d --force-recreate
 Add two repository secrets in GitHub → **Settings → Secrets and variables →
 Actions**:
 
-- `DOCKERHUB_USERNAME` — the Docker Hub namespace (also used as the image prefix)
+- `DOCKERHUB_USERNAME` — the Docker Hub namespace
 - `DOCKERHUB_TOKEN` — the access token above
+- `AEGIS_IMAGE_REPO` (repository variable) — `<DOCKERHUB_USERNAME>/aegis-cti`
 
 Then the existing `.github/workflows/ci.yml` `docker-push` job publishes the
 private images automatically on every push to `main`.
@@ -116,11 +126,11 @@ private images automatically on every push to `main`.
 ```bash
 ./scripts/aegis-registry.sh audit     # re-scan local images for baked secrets
 docker compose --profile robin config | grep -E 'image:|ports:'
-docker inspect "$AEGIS_IMAGE_PREFIX/aegis-cti-api:latest" --format '{{json .Config.Env}}'
-docker history --no-trunc "$AEGIS_IMAGE_PREFIX/aegis-cti-api:latest" | head -20
+docker inspect "$AEGIS_IMAGE_REPO:api" --format '{{json .Config.Env}}'
+docker history --no-trunc "$AEGIS_IMAGE_REPO:api" | head -20
 ```
 
-Expected: all Aegis images under `$AEGIS_IMAGE_PREFIX`, **no** `ports:` lines,
+Expected: all Aegis images under `$AEGIS_IMAGE_REPO`, **no** `ports:` lines,
 and no secret-shaped env vars or labels in any image.
 
 ## Notes

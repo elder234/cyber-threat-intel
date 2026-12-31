@@ -97,12 +97,13 @@ compile).
 
 ### Private Docker Hub registry (build-and-pull without GitHub Actions)
 
-`AEGIS_IMAGE_PREFIX` selects the registry/namespace (default
-`ghcr.io/elder234`). Set it to your Docker Hub username to build on the VPS and
-publish/pull **private** images:
+`AEGIS_IMAGE_REPO` selects a single **private** Docker Hub repo with five tags
+(`:api`, `:rust`, `:web`, `:tor`, `:robin`), fitting the free 1-private-repo plan;
+`AEGIS_IMAGE_PREFIX` (default `ghcr.io/elder234`) selects the legacy namespace
+layout instead:
 
 ```bash
-export AEGIS_IMAGE_PREFIX=<dockerhub-username>
+export AEGIS_IMAGE_REPO=<dockerhub-username>/aegis-cti
 export DOCKERHUB_USERNAME=<dockerhub-username>
 export DOCKERHUB_TOKEN_FILE=/root/.aegis-dockerhub-token   # chmod 600
 ./scripts/aegis-registry.sh publish   # preflight + build + secret audit + private-repo check + push
