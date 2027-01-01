@@ -82,6 +82,12 @@ function NewScanForm({ onCreated }: { onCreated: () => void }): JSX.Element {
   const [probeClasses, setProbeClasses] = useState<string[]>([]);
   const [maxPayloads, setMaxPayloads] = useState(4);
 
+  // Crawl configuration (used only for authorized active web scans).
+  const [crawlDepth, setCrawlDepth] = useState(2);
+  const [crawlScope, setCrawlScope] = useState<'same-origin' | 'allow-list' | 'deny-list'>('same-origin');
+  const [crawlHosts, setCrawlHosts] = useState('');
+  const [followExternal, setFollowExternal] = useState(false);
+
   const isWeb = scanType === 'web';
 
   function buildProfile(): Record<string, unknown> | undefined {
@@ -90,6 +96,10 @@ function NewScanForm({ onCreated }: { onCreated: () => void }): JSX.Element {
       probeClasses: activeEnabled ? probeClasses : [],
       activeEnabled,
       maxPayloadsPerParam: maxPayloads,
+      crawlDepth,
+      crawlScope,
+      crawlHosts: crawlHosts.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+      followExternal,
     };
   }
 
@@ -194,6 +204,54 @@ function NewScanForm({ onCreated }: { onCreated: () => void }): JSX.Element {
               Active probes send benign, non-destructive detection markers and require the target
               to be a registered <span className="text-ink-dim">authorized</span> asset.
             </p>
+            {activeEnabled && (
+              <div className="mt-2 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-ink-dim">Crawl depth</span>
+                  <input
+                    type="number" min={0} max={5} value={crawlDepth}
+                    onChange={(e) => setCrawlDepth(Math.max(0, Math.min(5, Number(e.target.value) || 2)))}
+                    className="w-16 rounded border border-base-600 bg-base-900 px-2 py-1 font-mono text-xs text-ink focus:border-signal"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-ink-dim">Crawl scope</span>
+                  <select
+                    value={crawlScope}
+                    onChange={(e) => setCrawlScope(e.target.value as 'same-origin' | 'allow-list' | 'deny-list')}
+                    className="rounded border border-base-600 bg-base-900 px-2 py-1 text-sm text-ink focus:border-signal"
+                  >
+                    <option value="same-origin">same-origin</option>
+                    <option value="allow-list">allow-list</option>
+                    <option value="deny-list">deny-list</option>
+                  </select>
+                </div>
+                {crawlScope !== 'same-origin' && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-ink-dim">Host prefixes</span>
+                    <input
+                      type="text"
+                      value={crawlHosts}
+                      placeholder="example.com, app.example.com"
+                      onChange={(e) => setCrawlHosts(e.target.value)}
+                      className="min-w-0 flex-1 rounded border border-base-600 bg-base-900 px-2 py-1 font-mono text-xs text-ink focus:border-signal"
+                    />
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-ink-dim">Follow external</span>
+                  <label className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={followExternal}
+                      onChange={(e) => setFollowExternal(e.target.checked)}
+                      className="accent-signal"
+                    />
+                    Yes
+                  </label>
+                </div>
+              </div>
+            )}
             {activeEnabled && (
               <div className="mt-2 space-y-2">
                 <div className="flex flex-wrap gap-3">

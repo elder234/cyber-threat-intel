@@ -13,6 +13,11 @@ const webProfile = z.object({
   probeClasses: z.array(z.enum(PROBE_CLASSES)).default([]),
   activeEnabled: z.boolean().default(false),
   maxPayloadsPerParam: z.number().int().min(1).max(64).default(4),
+  // Bounded link/form discovery feeding the active DAST probe stage.
+  crawlDepth: z.number().int().min(0).max(5).default(2),
+  crawlScope: z.enum(['same-origin', 'allow-list', 'deny-list']).default('same-origin'),
+  crawlHosts: z.array(z.string().min(1).max(128)).max(20).default([]),
+  followExternal: z.boolean().default(false),
 });
 
 const createScan = z.object({
@@ -94,6 +99,10 @@ export default async function scanRoutes(app: FastifyInstance): Promise<void> {
           probe_classes: wp.data.probeClasses,
           active_enabled: wp.data.activeEnabled,
           max_payloads_per_param: wp.data.maxPayloadsPerParam,
+          crawl_depth: wp.data.crawlDepth,
+          crawl_scope: wp.data.crawlScope,
+          crawl_hosts: wp.data.crawlHosts,
+          follow_external: wp.data.followExternal,
         };
       }
 

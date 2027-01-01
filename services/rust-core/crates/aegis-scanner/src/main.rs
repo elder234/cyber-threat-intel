@@ -4,12 +4,14 @@
 //!   2. CLI mode: `aegis-scanner <target> <portspec>` for ad-hoc authorized scans
 //!      (operator asserts authorization).
 //!
-//! ⚠️ RUNTIME VERIFICATION REQUIRED: not compiled/run (VM unavailable).
+//! CI compiles and tests this binary; the asset-authorization gate is enforced
+//! in `run_scan_job` before any network activity.
 
 use aegis_common::{config::Config, connect, telemetry, JobQueue, Pool};
 use aegis_scanner::ports::{scan_host, ScanConfig};
 use aegis_scanner::{http_headers, parse_ports};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -96,6 +98,18 @@ struct ScanProfile {
     /// Web scan only: cap on payloads per parameter.
     #[serde(default = "default_max_payloads")]
     max_payloads_per_param: usize,
+    /// Web scan only: max crawl depth for link/form discovery.
+    #[serde(default = "default_crawl_depth")]
+    crawl_depth: usize,
+    /// Web scan only: "same-origin" | "allow-list" | "deny-list".
+    #[serde(default)]
+    crawl_scope: String,
+    /// Web scan only: host prefixes for allow/deny lists.
+    #[serde(default)]
+    crawl_hosts: Vec<String>,
+    /// Web scan only: allow following links to external origins.
+    #[serde(default)]
+    follow_external: bool,
 }
 impl Default for ScanProfile {
     fn default() -> Self {
@@ -104,6 +118,10 @@ impl Default for ScanProfile {
             probe_classes: Vec::new(),
             active_enabled: false,
             max_payloads_per_param: default_max_payloads(),
+            crawl_depth: default_crawl_depth(),
+            crawl_scope: "same-origin".to_string(),
+            crawl_hosts: Vec::new(),
+            follow_external: false,
         }
     }
 }
@@ -112,6 +130,9 @@ fn default_ports() -> String {
 }
 fn default_max_payloads() -> usize {
     4
+}
+fn default_crawl_depth() -> usize {
+    2
 }
 
 /// Execute a queued scan: enforce authorization, scan, persist, update status.
@@ -585,9 +606,10 @@ async fn run_web_scan(pool: &Pool, cfg: &Config, p: &ScanPayload) -> anyhow::Res
     Ok(())
 }
 
-/// Send benign active probes against the target's query parameters. GET-only,
-/// idempotent, capped per parameter. Only reached after the authorization +
-/// policy gate in run_web_scan.
+/// Send benign active probes against GET parameters discovered on the target
+/// and its bounded same-origin crawl. Idempotent, capped per parameter and in
+/// total request count. Only reached after the authorization + policy gate in
+/// run_web_scan.
 async fn run_web_probes(
     pool: &Pool,
     cfg: &Config,
@@ -606,17 +628,10 @@ async fn run_web_probes(
         return Ok(());
     }
 
-    // Parse the target URL and its existing query parameters. With no query
-    // parameters there is nothing to inject into; a crawler is future work.
     let parsed = match reqwest::Url::parse(url) {
         Ok(u) => u,
         Err(_) => return Ok(()),
     };
-    let params: Vec<String> = parsed.query_pairs().map(|(k, _)| k.to_string()).collect();
-    if params.is_empty() {
-        tracing::info!(scan=%p.scan_id, "web scan: no query parameters to probe");
-        return Ok(());
-    }
 
     let nonce: String = p
         .scan_id
@@ -632,16 +647,55 @@ async fn run_web_probes(
         .user_agent("aegis-cti-scanner/1.0")
         .build()?;
 
+    // Discover additional GET URLs and parameter names from links and GET forms,
+    // respecting the configured depth/scope and hard caps.
+    use aegis_scanner::web::crawl::{self, CrawlConfig};
+    let crawl_cfg = CrawlConfig {
+        max_depth: p.profile.crawl_depth.min(5),
+        follow_external: p.profile.follow_external,
+        scope: crawl::CrawlScope::parse(&p.profile.crawl_scope, &p.profile.crawl_hosts),
+    };
+    let mut candidates: Vec<(String, String)> = parsed
+        .query_pairs()
+        .map(|(k, _)| (url.to_string(), k.into_owned()))
+        .collect();
+    candidates.extend(
+        crawl::discover_probe_targets(&client, url, &crawl_cfg)
+            .await
+            .into_iter()
+            .map(|t| (t.url, t.param)),
+    );
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut targets: Vec<(reqwest::Url, String)> = Vec::new();
+    for (u, param) in candidates {
+        if targets.len() >= 40 {
+            break;
+        }
+        if let Ok(u) = reqwest::Url::parse(&u) {
+            if seen.insert((u.to_string(), param.clone())) {
+                targets.push((u, param));
+            }
+        }
+    }
+    if targets.is_empty() {
+        tracing::info!(scan=%p.scan_id, "web scan: no parameters to probe");
+        return Ok(());
+    }
+
     // Simple rate limit: a small delay between probes. Honors the spirit of the
     // scanner's concurrency setting without a full token bucket.
     let delay =
         Duration::from_millis((1000 / cfg.scanner_max_concurrency.clamp(1, 50) as u64).max(20));
+    let mut requests = 0usize;
 
-    for param in &params {
+    'probe: for (target_url, param) in &targets {
         for payload in probes::payloads_for(&classes, &nonce, p.profile.max_payloads_per_param) {
+            if requests >= 200 {
+                break 'probe;
+            }
             // Build a URL with `param` replaced by the payload value.
-            let mut probe_url = parsed.clone();
-            let new_query: Vec<(String, String)> = parsed
+            let mut probe_url = target_url.clone();
+            let new_query: Vec<(String, String)> = target_url
                 .query_pairs()
                 .map(|(k, v)| {
                     if k == param.as_str() {
@@ -654,6 +708,7 @@ async fn run_web_probes(
             probe_url.query_pairs_mut().clear().extend_pairs(&new_query);
 
             tokio::time::sleep(delay).await;
+            requests += 1;
             let Ok(resp) = client.get(probe_url.as_str()).send().await else {
                 continue;
             };
