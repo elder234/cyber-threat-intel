@@ -219,7 +219,11 @@ pub fn extract_forms(body: &str, base_url: &str) -> Vec<DiscoveredForm> {
                     .to_ascii_uppercase();
                 current = Some(DiscoveredForm {
                     action,
-                    method: if method == "POST" { "POST".to_string() } else { "GET".to_string() },
+                    method: if method == "POST" {
+                        "POST".to_string()
+                    } else {
+                        "GET".to_string()
+                    },
                     inputs: Vec::new(),
                 });
             }
@@ -332,7 +336,12 @@ pub async fn discover_probe_targets(
                 }
                 let mut with_param = form_url.clone();
                 with_param.query_pairs_mut().append_pair(&input.name, "");
-                push_target(&mut targets, &mut seen_targets, with_param.as_str(), &input.name);
+                push_target(
+                    &mut targets,
+                    &mut seen_targets,
+                    with_param.as_str(),
+                    &input.name,
+                );
             }
         }
     }
@@ -606,7 +615,10 @@ mod tests {
         assert_eq!(forms[0].method, "GET");
         assert_eq!(forms[0].action, "https://example.com/search");
         assert_eq!(forms[0].inputs.len(), 3);
-        assert!(forms[0].inputs.iter().any(|i| i.name == "csrf" && i.disabled));
+        assert!(forms[0]
+            .inputs
+            .iter()
+            .any(|i| i.name == "csrf" && i.disabled));
         assert_eq!(forms[1].method, "POST");
     }
 }
