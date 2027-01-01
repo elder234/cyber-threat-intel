@@ -53,7 +53,8 @@ else
   echo "[tunnel] no .env found; set CLOUDFLARE_TUNNEL_TOKEN_FILE=$TOKEN_FILE manually" >&2
 fi
 
-docker compose up -d --force-recreate cloudflared >/dev/null
+# --no-deps avoids recreating the rest of the stack when only the tunnel changed.
+docker compose up -d --no-deps --force-recreate cloudflared >/dev/null
 for _ in $(seq 1 30); do
   if docker compose logs --since=40s cloudflared 2>&1 | grep -q 'Registered tunnel connection'; then
     echo "[tunnel] connected to Cloudflare; token: $TOKEN_FILE (0400, uid 65532)"
